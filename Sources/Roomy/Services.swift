@@ -42,14 +42,32 @@ enum Cleaners {
                           resolve: contents(home + "/Library/Developer/Xcode/DerivedData")),
             CleanCategory(id: "archives", title: "Xcode Archives", detail: "Old app builds; keep the ones you may need to symbolicate", icon: "archivebox",
                           resolve: contents(home + "/Library/Developer/Xcode/Archives")),
-            CleanCategory(id: "devicesupport", title: "iOS Device Support", detail: "Symbols for old iOS versions, fetched again when a device connects", icon: "iphone",
-                          resolve: contents(home + "/Library/Developer/Xcode/iOS DeviceSupport")),
+            CleanCategory(id: "devicesupport", title: "Device Support", detail: "Symbols for older iPhone, Watch, TV and Vision versions. The newest of each stays", icon: "iphone",
+                          resolve: {
+                              // Keeps the newest version of each OS, the one a connected device most likely runs. (Mole, DevCleaner)
+                              ["iOS", "watchOS", "tvOS", "xrOS", "visionOS"].flatMap { os -> [URL] in
+                                  let all = contents(home + "/Library/Developer/Xcode/\(os) DeviceSupport")()
+                                      .sorted { $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedAscending }
+                                  return Array(all.dropLast())
+                              }
+                          },
+                          name: { $0.deletingLastPathComponent().lastPathComponent.replacingOccurrences(of: " DeviceSupport", with: "") + " " + $0.lastPathComponent }),
+            CleanCategory(id: "xcodeextra", title: "Xcode previews and device logs", detail: "SwiftUI preview builds and logs copied from devices; Xcode makes them again", icon: "hammer.circle",
+                          resolve: {
+                              [home + "/Library/Developer/Xcode/UserData/Previews", home + "/Library/Developer/Xcode/iOS Device Logs",
+                               home + "/Library/Developer/Xcode/Products", home + "/Library/Developer/XCPGDevices"]
+                                  .filter { fm.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+                          },
+                          name: { $0.path.replacingOccurrences(of: home, with: "~") }),
             CleanCategory(id: "simcaches", title: "Simulator caches", detail: "CoreSimulator caches", icon: "ipad.and.iphone",
                           resolve: contents(home + "/Library/Developer/CoreSimulator/Caches")),
-            CleanCategory(id: "pkgcaches", title: "Package manager caches", detail: "npm, pnpm, bun, gradle and pip caches, downloaded again when needed", icon: "cube.box",
+            CleanCategory(id: "pkgcaches", title: "Package manager caches", detail: "npm, pnpm, Yarn, Bun, Gradle, Cargo, Go, pip, Dart and more, downloaded again when needed", icon: "cube.box",
                           resolve: {
-                              [home + "/.npm/_cacache", home + "/.npm/_npx", home + "/.npm/_logs", home + "/Library/pnpm/store", home + "/.bun/install/cache",
-                               home + "/.gradle/caches", home + "/.cache/pip", home + "/.cargo/registry/cache"]
+                              [home + "/.npm/_cacache", home + "/.npm/_npx", home + "/.npm/_logs", home + "/Library/pnpm/store", home + "/.pnpm-store",
+                               home + "/.bun/install/cache", home + "/.yarn/berry/cache", home + "/.gradle/caches", home + "/.gradle/wrapper/dists",
+                               home + "/.cargo/registry/cache", home + "/.cargo/registry/src", home + "/go/pkg/mod/cache/download",
+                               home + "/.pub-cache/hosted", home + "/.nuget/packages", home + "/.cocoapods/repos", home + "/.deno/cache",
+                               home + "/.composer/cache", home + "/.cache/pip"]
                                   .filter { fm.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
                           },
                           name: { $0.path.replacingOccurrences(of: home, with: "~") }),
@@ -60,12 +78,52 @@ enum Cleaners {
                               return contents(home + "/.cache")().filter { !keep.contains($0.lastPathComponent) }
                           },
                           name: { "~/.cache/" + $0.lastPathComponent }),
-            CleanCategory(id: "deps", title: "Project dependencies", detail: "node_modules, .next and .turbo folders; run npm install to get them back", icon: "folder.badge.gearshape",
+            CleanCategory(id: "deps", title: "Project build folders", detail: "node_modules, .next, Rust target, Pods, .venv and more. Your install or build command brings them back", icon: "folder.badge.gearshape",
                           resolve: findDeps,
-                          name: { $0.deletingLastPathComponent().lastPathComponent + "/" + $0.lastPathComponent }),
+                          name: depName),
+            CleanCategory(id: "editorcache", title: "Editor and chat app caches", detail: "VS Code, Cursor, Slack, Discord and Notion caches. The app makes them again", icon: "chevron.left.forwardslash.chevron.right",
+                          resolve: {
+                              let support = home + "/Library/Application Support/"
+                              let apps = ["Code", "Cursor", "Windsurf", "Slack", "discord", "Notion", "Microsoft Teams", "Figma", "Linear", "Obsidian"]
+                              let parts = ["Cache", "Code Cache", "GPUCache", "CachedData", "CachedExtensionVSIXs", "logs", "Service Worker/CacheStorage"]
+                              return apps.flatMap { a in parts.map { support + a + "/" + $0 } }
+                                  .filter { fm.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+                          },
+                          name: { $0.path.replacingOccurrences(of: home + "/Library/Application Support/", with: "").replacingOccurrences(of: "/", with: " › ") }),
+            CleanCategory(id: "bigdev", title: "Big downloads to check", detail: "AI models, Android emulators, Maven, iPhone backups. Huge, but you may still want them", icon: "externaldrive.badge.questionmark",
+                          resolve: {
+                              let fixed = [home + "/.ollama/models", home + "/.lmstudio/models", home + "/.cache/huggingface", home + "/.cache/lm-studio",
+                                           home + "/.m2/repository", home + "/.ivy2/cache", home + "/.android/avd", home + "/Library/Android/sdk/system-images",
+                                           home + "/Library/Android/sdk/ndk", home + "/.conda/pkgs", home + "/miniconda3/pkgs", home + "/anaconda3/pkgs",
+                                           home + "/.colima", home + "/.lima", home + "/.tart/cache", home + "/.rbenv/versions",
+                                           home + "/Library/Caches/ms-playwright", home + "/.cache/puppeteer"]
+                              let backups = contents(home + "/Library/Application Support/MobileSync/Backup")()
+                              return fixed.filter { fm.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) } + backups
+                          },
+                          name: { u in
+                              u.path.contains("MobileSync/Backup/") ? "iPhone backup " + String(u.lastPathComponent.prefix(8))
+                                  : u.path.replacingOccurrences(of: home, with: "~")
+                          }),
+            CleanCategory(id: "appdownloads", title: "Big app downloads", detail: "Parts apps download again when you use them, like Claude's Cowork VM", icon: "arrow.down.circle",
+                          resolve: {
+                              [home + "/Library/Application Support/Claude/vm_bundles"]
+                                  .filter { fm.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
+                          },
+                          name: { $0.path.replacingOccurrences(of: home, with: "~") }),
             CleanCategory(id: "installers", title: "Installers in Downloads", detail: ".dmg, .pkg, .iso and .xip files you've probably already installed", icon: "opticaldiscdrive",
                           resolve: {
                               contents(home + "/Downloads")().filter { ["dmg", "pkg", "mpkg", "iso", "xip"].contains($0.pathExtension.lowercased()) }
+                          }),
+            CleanCategory(id: "screenshots", title: "Old screenshots", detail: "Screenshots and screen recordings on the Desktop from over a month ago", icon: "camera.viewfinder",
+                          resolve: {
+                              let cutoff = Date().addingTimeInterval(-30 * 86400)
+                              let dir = (UserDefaults(suiteName: "com.apple.screencapture")?.string(forKey: "location") as NSString?)?.expandingTildeInPath ?? home + "/Desktop"
+                              return contents(dir)().filter { u in
+                                  let n = u.lastPathComponent
+                                  guard n.hasPrefix("Screenshot ") || n.hasPrefix("Screen Shot ") || n.hasPrefix("Screen Recording ") else { return false }
+                                  let d = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
+                                  return d < cutoff
+                              }
                           }),
             CleanCategory(id: "olddownloads", title: "Old downloads", detail: "Things in Downloads added more than 90 days ago", icon: "clock.arrow.circlepath",
                           resolve: {
@@ -80,27 +138,108 @@ enum Cleaners {
     }
 
     /// Categories that live in folders macOS guards. Without Full Disk Access they'd each put up a prompt.
-    static let needAccess: Set<String> = ["deps", "installers", "olddownloads"]
+    static let needAccess: Set<String> = ["deps", "installers", "olddownloads", "appdownloads", "screenshots", "bigdev"]
+
+    /// Build and dependency folders, each recognised only next to the file that proves what it is,
+    /// so a folder that happens to be called `build` or `target` is never picked up by name alone.
+    /// Idea from Purge, kondo and npkill: match the marker, not just the name.
+    static let artifacts: [(folder: String, markers: [String])] = [
+        ("node_modules", []),
+        (".next", ["package.json"]), (".turbo", ["package.json"]), (".nuxt", ["package.json"]),
+        (".svelte-kit", ["package.json"]), (".parcel-cache", ["package.json"]), (".expo", ["package.json"]),
+        (".vercel", ["package.json"]), (".wrangler", ["wrangler.toml", "wrangler.jsonc", "wrangler.json"]),
+        ("target", ["Cargo.toml"]),
+        (".build", ["Package.swift"]),
+        ("Pods", ["Podfile"]),
+        ("DerivedData", ["Podfile", "Package.swift"]),
+        (".gradle", ["build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"]),
+        ("build", ["build.gradle", "build.gradle.kts", "pubspec.yaml", "CMakeLists.txt"]),
+        (".dart_tool", ["pubspec.yaml"]),
+        (".venv", ["pyproject.toml", "requirements.txt", "setup.py", "Pipfile", "uv.lock"]),
+        ("venv", ["pyproject.toml", "requirements.txt", "setup.py", "Pipfile"]),
+        ("__pycache__", []), (".pytest_cache", []), (".mypy_cache", []), (".ruff_cache", []),
+        ("vendor", ["composer.json"]),
+        ("_build", ["mix.exs"]), ("deps", ["mix.exs"]),
+        (".stack-work", ["stack.yaml"]), ("zig-cache", ["build.zig"]), (".zig-cache", ["build.zig"]),
+    ]
 
     static func findDeps() -> [URL] {
-        let roots = ["Desktop", "Documents", "Developer", "Projects", "code", "dev", "src", "repos", "work", "Sites"]
+        let roots = ["Desktop", "Documents", "Downloads", "Developer", "Projects", "code", "dev", "src", "repos", "work", "Sites", "GitHub"]
             .map { home + "/" + $0 }.filter { fm.fileExists(atPath: $0) }
-        let targets: Set<String> = ["node_modules", ".next", ".turbo"]
+        let byName = Dictionary(artifacts.map { ($0.folder, $0.markers) }, uniquingKeysWith: { $0 + $1 })
         var out: [URL] = []
         func walk(_ u: URL, _ depth: Int) {
-            guard depth < 7 else { return }
+            guard depth < 8 else { return }
             let items = (try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])) ?? []
+            let names = Set(items.map(\.lastPathComponent))
             for i in items {
                 let v = try? i.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
                 guard v?.isDirectory == true, v?.isSymbolicLink != true else { continue }
                 let n = i.lastPathComponent
-                if targets.contains(n) { out.append(i); continue }
-                if n.hasPrefix(".") || n.hasSuffix(".app") || n == "Library" { continue }
+                if let markers = byName[n], markers.isEmpty || markers.contains(where: names.contains) {
+                    out.append(i); continue
+                }
+                if n.hasPrefix(".") || n.hasSuffix(".app") || n == "Library" || n == "node_modules" { continue }
                 walk(i, depth + 1)
             }
         }
         roots.forEach { walk(URL(fileURLWithPath: $0), 0) }
-        return out
+        // A dependency folder inside another one goes with its parent.
+        let sorted = out.sorted { $0.path.count < $1.path.count }
+        var kept: [URL] = []
+        for u in sorted where !kept.contains(where: { u.path.hasPrefix($0.path + "/") }) { kept.append(u) }
+        return kept
+    }
+
+    /// "roomy/node_modules · idle 4 mo": a project you haven't touched in months is the safest to clear.
+    static func depName(_ u: URL) -> String {
+        let project = u.deletingLastPathComponent()
+        let base = project.lastPathComponent + "/" + u.lastPathComponent
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey]
+        let dates = ((try? fm.contentsOfDirectory(at: project, includingPropertiesForKeys: Array(keys))) ?? [])
+            .filter { $0.lastPathComponent != u.lastPathComponent }
+            .compactMap { try? $0.resourceValues(forKeys: keys).contentModificationDate }
+        guard let last = dates.max() else { return base }
+        let days = Int(Date().timeIntervalSince(last) / 86400)
+        if days < 30 { return base + " · in use this month" }
+        return base + " · idle " + (days < 365 ? "\(days / 30) mo" : "\(days / 365) yr")
+    }
+}
+
+// MARK: - In use
+
+/// Which open app a cache or data folder belongs to. Removing it while that app runs half-fails
+/// or breaks the app, so Roomy asks you to quit the app first.
+enum InUse {
+    private static let home = NSHomeDirectory()
+    private static let roots = ["/Library/Caches/", "/Library/Application Support/", "/Library/Containers/",
+                                "/Library/Group Containers/", "/Library/HTTPStorages/", "/.cache/"].map { home + $0 }
+    /// Words too common to tie a folder to one app.
+    private static let common: Set<String> = ["apple", "desktop", "cache", "caches", "data", "runtime", "runtimes",
+                                              "helper", "group", "shared", "main", "macos", "mac", "apps"]
+
+    private static func words(_ s: String) -> Set<String> {
+        Set(s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { $0.count >= 4 && !common.contains($0) })
+    }
+
+    /// The name people know an app by: for a helper inside ChatGPT.app, that's "ChatGPT".
+    private static func appName(_ a: NSRunningApplication) -> String? {
+        if let outer = a.bundleURL?.pathComponents.first(where: { $0.hasSuffix(".app") }) { return String(outer.dropLast(4)) }
+        return a.localizedName
+    }
+
+    static func owner(of path: String, among apps: [NSRunningApplication]) -> String? {
+        if path.hasSuffix(".app") {
+            return apps.first { $0.bundleURL?.path.hasPrefix(path + "/") == true || $0.bundleURL?.path == path }.flatMap(appName)
+        }
+        guard let root = roots.first(where: { path.hasPrefix($0) }),
+              let folder = path.dropFirst(root.count).split(separator: "/").first else { return nil }
+        let want = words(String(folder))
+        guard !want.isEmpty else { return nil }
+        for a in apps where a.processIdentifier != getpid() {
+            if !want.isDisjoint(with: words((a.bundleIdentifier ?? "") + " " + (a.localizedName ?? ""))) { return appName(a) }
+        }
+        return nil
     }
 }
 

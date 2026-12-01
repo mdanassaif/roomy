@@ -205,7 +205,7 @@ struct StorageRoom: View {
 
     var subtitle: String {
         switch model.storageTab {
-        case .folders: "Add what you don't need. Nothing is deleted until you review it"
+        case .folders: "Tick what you don't need, or right-click → Move to Trash"
         case .large: "The biggest single files from your last scan"
         case .types: "What kinds of files are taking up the room"
         case .duplicates: "Identical copies, compared by their contents"
@@ -283,16 +283,11 @@ struct FoldersView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if c.isAggregate { Color.clear.frame(width: 62, height: 1) } else {
+            if c.isAggregate { Color.clear.frame(width: 52, height: 1) } else {
                 StageButton(path: c.path, name: c.name, size: c.size, source: "Storage")
             }
         }
-        .contextMenu {
-            if !c.isAggregate {
-                Button("Add to Clean List") { model.stage(c) }
-                Button("Reveal in Finder") { reveal(c.path) }
-            }
-        }
+        .itemMenu(path: c.path, name: c.name, size: c.size, source: "Storage", enabled: !c.isAggregate)
     }
 }
 
@@ -311,11 +306,11 @@ struct CleanRoom: View {
                 Button("Look Again") { model.refreshClean() }
                     .buttonStyle(ActionButtonStyle())
                     .disabled(model.cleanLoading)
-                Button("Add All Safe") { model.stageSmart(review: false) }
+                Button("Clean Safe Items…") { model.stageSmart() }
                     .buttonStyle(ActionButtonStyle(color: Theme.accent, filled: true))
                     .disabled(model.smartBytes == 0)
                     .opacity(model.smartBytes == 0 ? 0.5 : 1)
-                    .help("Adds caches, logs, build files and installers. Leaves out project dependencies, archives and old downloads, which you should look at yourself.")
+                    .help("Selects caches, logs, build files and installers and shows them before anything moves. Leaves out project dependencies, archives and old downloads, which you should look at yourself.")
             }
             RowList {
                 HoverRow(height: 46) {
@@ -369,7 +364,8 @@ struct CleanRoom: View {
     func category(_ cat: CleanCategory) -> some View {
         let items = model.cleanResults[cat.id] ?? []
         let total = items.reduce(Int64(0)) { $0 + $1.size }
-        let stagedAll = !items.isEmpty && items.allSatisfy { model.isQueued($0.url.path) || model.isCovered($0.url.path) }
+        let free = items.filter { model.inUse($0.url.path) == nil }
+        let stagedAll = !free.isEmpty && free.allSatisfy { model.isQueued($0.url.path) || model.isCovered($0.url.path) }
         let open = model.cleanExpanded.contains(cat.id) && !items.isEmpty
 
         Button {
@@ -394,14 +390,14 @@ struct CleanRoom: View {
                     Text(items.isEmpty ? "Nothing" : fmt(total)).font(.system(size: 13).monospacedDigit())
                         .foregroundStyle(items.isEmpty ? .secondary : .primary)
                 }
-                Button(stagedAll ? "Added" : "Add All") {
+                Button(stagedAll ? "Selected" : "Select All") {
                     if stagedAll { items.forEach { model.unstage($0.url.path) } }
-                    else { items.forEach { model.stage(path: $0.url.path, name: $0.name, size: $0.size, source: cat.title) } }
+                    else { model.stageAll(items, source: cat.title) }
                 }
                 .buttonStyle(ActionButtonStyle(color: stagedAll ? Theme.good : .primary))
                 .disabled(items.isEmpty)
                 .opacity(items.isEmpty ? 0 : 1)
-                .frame(width: 62, alignment: .trailing)
+                .frame(width: 84, alignment: .trailing)
             }
         }
         .buttonStyle(.plain)
@@ -416,7 +412,7 @@ struct CleanRoom: View {
                     Text(fmt(i.size)).font(.system(size: 12.5).monospacedDigit()).foregroundStyle(.secondary)
                     StageButton(path: i.url.path, name: i.name, size: i.size, source: cat.title)
                 }
-                .contextMenu { Button("Reveal in Finder") { reveal(i.url.path) } }
+                .itemMenu(path: i.url.path, name: i.name, size: i.size, source: cat.title)
             }
         }
     }
@@ -505,7 +501,7 @@ struct FileRow: View {
             Text(fmt(f.size)).font(.system(size: 13).monospacedDigit()).frame(width: 74, alignment: .trailing)
             StageButton(path: f.path, name: f.name, size: f.size, source: source)
         }
-        .contextMenu { Button("Reveal in Finder") { reveal(f.path) } }
+        .itemMenu(path: f.path, name: f.name, size: f.size, source: source)
     }
 }
 

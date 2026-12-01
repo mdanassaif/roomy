@@ -106,9 +106,9 @@ struct DuplicatesView: View {
                         .foregroundStyle(.secondary).monospacedDigit()
                     Spacer()
                     if !groups.isEmpty {
-                        Button("Add All Extra Copies") { groups.forEach { model.stageExtras($0) } }
+                        Button("Select All Extra Copies") { groups.forEach { model.stageExtras($0) } }
                             .buttonStyle(ActionButtonStyle())
-                            .help("Keeps the newest copy of each file and adds the others to your clean list")
+                            .help("Keeps the newest copy of each file and selects the others to remove")
                     }
                     Button("Compare Again") { model.findDuplicates() }.buttonStyle(ActionButtonStyle())
                 }
@@ -151,7 +151,7 @@ struct DuplicatesView: View {
                 if i == 0 { Text("Newest").font(.system(size: 11.5)).foregroundStyle(.tertiary) }
                 StageButton(path: f.path, name: f.name, size: f.size, source: "Duplicates")
             }
-            .contextMenu { Button("Reveal in Finder") { reveal(f.path) } }
+            .itemMenu(path: f.path, name: f.name, size: f.size, source: "Duplicates")
         }
     }
 }

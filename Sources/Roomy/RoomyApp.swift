@@ -42,6 +42,7 @@ struct RoomyApp: App {
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(KeepAwake.self) private var awake
+    @State private var confirmEmptyTrash = false
 
     var body: some View {
         @Bindable var model = model
@@ -77,6 +78,10 @@ struct ContentView: View {
                                 .buttonStyle(ActionButtonStyle(color: Theme.accent))
                                 .keyboardShortcut("z", modifiers: .command)
                         }
+                        if t.canEmpty {
+                            Button("Empty Trash") { confirmEmptyTrash = true }
+                                .buttonStyle(ActionButtonStyle(color: .secondary))
+                        }
                     }
                     .padding(.horizontal, 14)
                     .frame(minHeight: 38)
@@ -95,6 +100,11 @@ struct ContentView: View {
         .background(shortcuts)
         .tint(Theme.accent)
         .sheet(isPresented: $model.showReview) { ReviewSheet().environment(model).tint(Theme.accent) }
+        .confirmationDialog("Empty the Trash?", isPresented: $confirmEmptyTrash) {
+            Button("Empty Trash", role: .destructive) { model.emptyTrash() }
+        } message: {
+            Text("Everything in the Trash is deleted for good and the space comes back. This can't be undone.")
+        }
         .overlay {
             if model.showSearch {
                 ZStack(alignment: .top) {

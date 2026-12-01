@@ -76,6 +76,40 @@ enum Safety {
         if p.hasPrefix(Bundle.main.bundlePath) { return true }
         return false
     }
+
+    /// Why Roomy won't remove this, in a few words, or nil when it can.
+    static func lockReason(_ path: String, name: String) -> String? {
+        if isProtected(path) {
+            return "\(name) is a main macOS or home folder. Open it and remove what's inside instead."
+        }
+        if let a = Advisor.explain(path, name: name), a.verdict == .keep { return "Keep: " + a.text }
+        return nil
+    }
+}
+
+/// The last check right before something leaves its place on disk. Every removal goes through it, so
+/// the floor holds even when a page forgets one of its own checks: the path is plain and absolute,
+/// no folder above it is a link, it isn't protected, it's still there, on the same writable volume.
+/// Adapted from BlitzClean's RemovalGate (MIT, https://github.com/blitzreels/blitzclean).
+enum RemovalGate {
+    static func check(_ path: String) -> String? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).dropFirst()
+        guard path.hasPrefix("/"), !parts.isEmpty, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
+            return "not a plain location on disk"
+        }
+        if Safety.isProtected(path) { return "protected" }
+        if path.split(separator: "/").contains(".git") { return "part of a project's Git history" }
+        let parent = (path as NSString).deletingLastPathComponent
+        guard URL(fileURLWithPath: parent).resolvingSymlinksInPath().path == parent
+                || ("/private" + parent) == URL(fileURLWithPath: parent).resolvingSymlinksInPath().path
+        else { return "a folder above it is a link" }
+        var item = stat(), up = stat()
+        guard lstat(path, &item) == 0 else { return "already gone" }
+        guard lstat(parent, &up) == 0, up.st_dev == item.st_dev else { return "on another mounted volume" }
+        var vol = statfs()
+        guard statfs(parent, &vol) == 0, vol.f_flags & UInt32(MNT_RDONLY) == 0 else { return "on a read-only volume" }
+        return nil
+    }
 }
 
 // MARK: - Sizing

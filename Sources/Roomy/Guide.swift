@@ -133,6 +133,16 @@ enum Advisor {
         if path.hasPrefix(h + "/Library/Application Support/Google/GoogleUpdater/crx_cache") {
             return Advice(verdict: .rebuilds, text: "Chrome's updater downloads. Fetched again when needed.")
         }
+        if path.contains("/OptGuideOnDeviceModel/") {
+            return Advice(verdict: .review, text: "Chrome's built-in AI model. Chrome downloads it again unless you turn off on-device AI in Chrome › Settings › System.")
+        }
+        if path.hasPrefix(h + "/Library/Application Support/Google/Chrome/") {
+            return Advice(verdict: .keep, text: "Part of your Chrome profile. Clear site data from Chrome's settings instead.")
+        }
+        if path.contains("/org.sparkle-project.Sparkle/") {
+            return Advice(verdict: .rebuilds, text: "An app update that's downloaded and waiting to install. Fetched again if removed.")
+        }
+        if path.hasPrefix(h + "/.codex/packages/") { return Advice(verdict: .keep, text: "Part of Codex.") }
         if path.hasPrefix(h + "/Library/Developer/Xcode/CodingAssistant/") {
             return Advice(verdict: .rebuilds, text: "Xcode's coding assistant. Downloaded again if you turn it on.")
         }

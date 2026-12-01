@@ -14,6 +14,8 @@ struct DiskBar: View {
     }
 }
 
+/// The select circle on every row. Selected items gather in the bar at the bottom, which moves them
+/// to the Trash after one look. Things Roomy won't remove show why when clicked, instead of a dead lock.
 struct StageButton: View {
     @Environment(AppModel.self) private var model
     let path: String
@@ -24,29 +26,75 @@ struct StageButton: View {
     var body: some View {
         let queued = model.isQueued(path)
         let covered = !queued && model.isCovered(path)
-        if let keep = Advisor.explain(path, name: name), keep.verdict == .keep {
-            Image(systemName: "lock.fill")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .frame(width: 70)
-                .help("Keep: " + keep.text)
-        } else if Safety.isProtected(path) {
-            Image(systemName: "lock.fill")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .frame(width: 70)
-                .help("Protected. Roomy won't remove this folder itself, but you can go inside it and clean what's there.")
-        } else {
-            Button {
-                model.toggle(path: path, name: name, size: size, source: source)
-            } label: {
-                Text(queued || covered ? "Added" : "Add").frame(minWidth: 40)
+        Group {
+            if let why = Safety.lockReason(path, name: name) {
+                Button { model.flash(why) } label: {
+                    Image(systemName: "lock.fill").font(.system(size: 11)).foregroundStyle(.tertiary)
+                        .frame(width: 26, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(why)
+            } else if let app = model.inUse(path), !queued {
+                Button { model.flash("\(app) is using this. Quit \(app), then select it") } label: {
+                    Text("In use").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("\(app) is open and using this. Quit \(app), then select it.")
+            } else {
+                Button {
+                    model.toggle(path: path, name: name, size: size, source: source)
+                } label: {
+                    Image(systemName: queued || covered ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 17, weight: .regular))
+                        .foregroundStyle(queued || covered ? Theme.accent : Color.secondary.opacity(0.7))
+                        .frame(width: 26, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(covered)
+                .help(queued ? "Deselect" : covered ? "Its folder is already selected" : "Select to remove. You'll see everything once more before it goes to the Trash.")
             }
-            .buttonStyle(ActionButtonStyle(color: queued || covered ? Theme.good : .primary))
-            .disabled(covered)
-            .frame(width: 70)
-            .help(queued ? "Remove from your clean list" : covered ? "Its folder is already on your clean list" : "Add to your clean list. Nothing is deleted until you review it.")
         }
+        .frame(width: 52)
+    }
+}
+
+/// Right-click on anything Roomy lists.
+struct ItemMenu: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let path: String
+    let name: String
+    let size: Int64
+    let source: String
+
+    var enabled = true
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if !enabled { content } else { menu(content) }
+    }
+
+    func menu(_ content: Content) -> some View {
+        content.contextMenu {
+            let locked = Safety.lockReason(path, name: name)
+            Button("Move to Trash") { model.trashNow(path: path, name: name, size: size, source: source) }
+                .disabled(locked != nil)
+            Button(model.isQueued(path) ? "Deselect" : "Select") { model.toggle(path: path, name: name, size: size, source: source) }
+                .disabled(locked != nil || model.isCovered(path))
+            Divider()
+            Button("Reveal in Finder") { reveal(path) }
+            Button("Open") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+            Button("Copy Path") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(path, forType: .string)
+            }
+            if let locked { Divider(); Text(locked) }
+        }
+    }
+}
+
+extension View {
+    func itemMenu(path: String, name: String, size: Int64, source: String, enabled: Bool = true) -> some View {
+        modifier(ItemMenu(path: path, name: name, size: size, source: source, enabled: enabled))
     }
 }
 

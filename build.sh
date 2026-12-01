@@ -18,5 +18,11 @@ cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 IDENTITY=$(security find-identity -v -p codesigning | grep -m1 -oE '"(Developer ID Application|Apple Development)[^"]*"' | tr -d '"')
 codesign --force --deep --sign "${IDENTITY:--}" "$APP"
 rm -rf /Applications/Roomy.app
-cp -R "$APP" /Applications/Roomy.app
+ditto "$APP" /Applications/Roomy.app
+# Keep only one Roomy on the Mac. A second copy with the same bundle id shows up twice in Spotlight
+# and can leave Full Disk Access attached to the wrong one.
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+"$LSREGISTER" -u "$PWD/build/Roomy.app" 2>/dev/null || true
+rm -rf build/Roomy.app
+"$LSREGISTER" -f /Applications/Roomy.app
 echo "Installed /Applications/Roomy.app"

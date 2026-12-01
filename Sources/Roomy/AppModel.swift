@@ -32,6 +32,8 @@ struct Toast: Equatable {
     let id = UUID()
     let text: String
     var canUndo = false
+    /// Offers Empty Trash, since moving things there frees nothing yet.
+    var canEmpty = false
 }
 
 struct Suggestion: Identifiable {
@@ -135,7 +137,18 @@ final class AppModel {
     private var volumeTimer: Timer?
     private var lastTrashCheck = Date.distantPast
 
+    /// Open apps, kept current so Roomy can leave alone what they're using.
+    var running: [NSRunningApplication] = NSWorkspace.shared.runningApplications
+
+    func inUse(_ path: String) -> String? { InUse.owner(of: path, among: running) }
+
     init() {
+        let nc = NSWorkspace.shared.notificationCenter
+        for n in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            nc.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                self?.running = NSWorkspace.shared.runningApplications
+            }
+        }
         volumeTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.refreshVolume()
         }
@@ -156,10 +169,10 @@ final class AppModel {
         }
     }
 
-    func flash(_ message: String, canUndo: Bool = false) {
-        let t = Toast(text: message, canUndo: canUndo)
+    func flash(_ message: String, canUndo: Bool = false, canEmpty: Bool = false) {
+        let t = Toast(text: message, canUndo: canUndo, canEmpty: canEmpty)
         toast = t
-        DispatchQueue.main.asyncAfter(deadline: .now() + (canUndo ? 8 : 3.5)) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (canUndo || canEmpty ? 10 : 3.5)) { [weak self] in
             if self?.toast == t { self?.toast = nil }
         }
     }
@@ -261,11 +274,12 @@ final class AppModel {
     // MARK: Smart clean
 
     /// Categories that are safe to clear without looking: they only hold things that get rebuilt or downloaded again.
-    static let smartCategories = ["caches", "logs", "derived", "simcaches", "pkgcaches", "toolcache", "installers"]
+    static let smartCategories = ["caches", "logs", "derived", "simcaches", "pkgcaches", "toolcache", "installers", "xcodeextra", "editorcache"]
 
     var smartItems: [(category: CleanCategory, items: [SizedItem])] {
         Cleaners.all.filter { Self.smartCategories.contains($0.id) }.compactMap { c in
-            let items = cleanResults[c.id] ?? []
+            // Leave out what open apps are using: it can't go until they quit.
+            let items = (cleanResults[c.id] ?? []).filter { inUse($0.url.path) == nil }
             return items.isEmpty ? nil : (c, items)
         }
     }
@@ -317,10 +331,29 @@ final class AppModel {
     }
 
     func stageSmart(review: Bool = true) {
-        for (c, items) in smartItems {
-            for i in items { stage(path: i.url.path, name: i.name, size: i.size, source: c.title) }
-        }
+        var blocked = Set<String>()
+        for (c, items) in smartItems { blocked.formUnion(stageAll(items, source: c.title, report: false)) }
+        reportBlocked(blocked)
         if review && !queue.isEmpty { showReview = true }
+    }
+
+    /// Adds every item that isn't in use. Returns the apps that kept something back.
+    @discardableResult
+    func stageAll(_ items: [SizedItem], source: String, report: Bool = true) -> Set<String> {
+        var blocked = Set<String>()
+        for i in items {
+            if let app = inUse(i.url.path) { blocked.insert(app); continue }
+            stage(path: i.url.path, name: i.name, size: i.size, source: source)
+        }
+        if report { reportBlocked(blocked) }
+        return blocked
+    }
+
+    private func reportBlocked(_ apps: Set<String>) {
+        guard !apps.isEmpty else { return }
+        let names = apps.sorted()
+        let list = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names.last!
+        flash("Left out what \(list) \(names.count == 1 ? "is" : "are") using. Quit \(names.count == 1 ? "it" : "them") and add again")
     }
 
     // MARK: Scan
@@ -418,6 +451,7 @@ final class AppModel {
 
     func stage(path: String, name: String, size: Int64, source: String) {
         guard !Safety.isProtected(path) else { flash("\(name) is protected and can't be removed"); return }
+        if let app = inUse(path) { flash("\(app) is using this. Quit \(app) first"); return }
         guard !isQueued(path), !isCovered(path) else { return }
         queue.removeAll { $0.path.hasPrefix(path + "/") }
         queue.append(QueueItem(path: path, name: name, size: size, source: source))
@@ -435,13 +469,27 @@ final class AppModel {
     func unstage(_ path: String) { queue.removeAll { $0.path == path } }
 
     func trashQueue(emptyAfter: Bool, done: @escaping () -> Void) {
-        let items = queue
+        trash(queue, emptyAfter: emptyAfter, done: done)
+    }
+
+    /// Right-click → Move to Trash: straight to the Trash, like Finder, with Undo.
+    func trashNow(path: String, name: String, size: Int64, source: String) {
+        if let why = Safety.lockReason(path, name: name) { flash(why); return }
+        if let app = inUse(path) { flash("\(app) is using \(name). Quit \(app) first"); return }
+        trash([QueueItem(path: path, name: name, size: size, source: source)], emptyAfter: false) {}
+    }
+
+    private func trash(_ items: [QueueItem], emptyAfter: Bool, done: @escaping () -> Void) {
+        // An app may have opened since these were added.
+        let busyNow = Set(items.filter { inUse($0.path) != nil }.map(\.path))
         trashing = true
         DispatchQueue.global(qos: .userInitiated).async {
             var ok: [QueueItem] = []
             var failed: [String] = []
             var moved: [(from: String, to: URL)] = []
             for it in items {
+                if busyNow.contains(it.path) { failed.append(it.name); continue }
+                if RemovalGate.check(it.path) != nil { failed.append(it.name); continue }
                 do {
                     var out: NSURL?
                     try FileManager.default.trashItem(at: URL(fileURLWithPath: it.path), resultingItemURL: &out)
@@ -469,9 +517,11 @@ final class AppModel {
                 self.refreshVolume()
                 self.refreshTrash()
                 let freed = ok.reduce(0) { $0 + $1.size }
-                var msg = emptyAfter ? "Deleted \(ok.count) items, \(fmt(freed)) freed" : "Moved \(ok.count) items (\(fmt(freed))) to the Trash"
+                let what = ok.count == 1 ? ok[0].name : "\(ok.count) items"
+                var msg = emptyAfter ? "Deleted \(what), \(fmt(freed)) freed" : "Moved \(what) (\(fmt(freed))) to the Trash"
+                if ok.isEmpty { msg = "Nothing was moved" }
                 if !failed.isEmpty { msg += ". \(failed.count) couldn't be moved: " + failed.prefix(3).joined(separator: ", ") }
-                self.flash(msg, canUndo: !emptyAfter && !moved.isEmpty)
+                self.flash(msg, canUndo: !emptyAfter && !moved.isEmpty, canEmpty: !emptyAfter && !moved.isEmpty)
                 done()
             }
         }

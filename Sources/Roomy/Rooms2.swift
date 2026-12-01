@@ -208,7 +208,7 @@ struct AppsRoom: View {
                         Text(a.size.map(fmt) ?? "–").font(.system(size: 13).monospacedDigit()).frame(width: 74, alignment: .trailing)
                         let staged = model.isQueued(a.path)
                         let apple = a.bundleID.hasPrefix("com.apple.")
-                        Button(staged ? "Added" : "Uninstall") {
+                        Button(staged ? "Selected" : "Uninstall") {
                             if staged {
                                 model.queue.removeAll { $0.source == "Uninstall" && ($0.path == a.path || $0.name.hasPrefix(a.name + ":")) }
                             } else {
@@ -219,7 +219,7 @@ struct AppsRoom: View {
                         .disabled(apple)
                         .opacity(apple ? 0.35 : 1)
                         .frame(width: 76, alignment: .trailing)
-                        .help("Adds the app plus its support files, caches and preferences to your clean list")
+                        .help("Adds the app plus its support files, caches and preferences to the Trash list")
                     }
                     .contextMenu { Button("Reveal in Finder") { reveal(a.path) } }
                 }
@@ -347,13 +347,17 @@ struct QueueBar: View {
         let bytes = model.queuedBytes
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(model.queue.count) item\(model.queue.count == 1 ? "" : "s") · \(fmt(bytes))").font(.system(size: 13, weight: .medium))
+                Text("\(model.queue.count) selected · \(fmt(bytes))").font(.system(size: 13, weight: .medium))
                 Text("\(fmt(model.volume.free)) free now, \(fmt(model.volume.free + bytes)) afterwards")
                     .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Clear") { model.queue.removeAll() }.buttonStyle(ActionButtonStyle(color: .secondary))
-            Button("Review and Clean") { model.showReview = true }
+            Button("Deselect All") { model.queue.removeAll() }.buttonStyle(ActionButtonStyle(color: .secondary))
+            Button {
+                model.showReview = true
+            } label: {
+                Label("Move \(model.queue.count) to Trash…", systemImage: "trash")
+            }
                 .buttonStyle(ActionButtonStyle(color: Theme.accent, filled: true))
                 .keyboardShortcut(.return, modifiers: .command)
         }
